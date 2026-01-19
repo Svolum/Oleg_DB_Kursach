@@ -16,35 +16,79 @@ public class CRUDController {
 
     // Добавить запись
     public boolean addRecord(String tableName, Object[] values) {
-        String query = getInsertQuery(tableName, values);
-        return executeUpdate(query) > 0;
+        return addRecordSafe(tableName, values);
     }
 
     // Обновить запись
     public boolean updateRecord(String tableName, Object[] values, String idColumn, Object idValue) {
-        String query = getUpdateQuery(tableName, values, idColumn, idValue);
-        return executeUpdate(query) > 0;
+        return updateRecordSafe(tableName, values, idColumn, idValue);
     }
 
     // Удалить запись
     public boolean deleteRecord(String tableName, String idColumn, Object idValue) {
-        String query = getDeleteQuery(tableName, idColumn, idValue);
-        return executeUpdate(query) > 0;
+        Connection conn = null;
+        PreparedStatement stmt = null;
+
+        try {
+            conn = DatabaseManager.getInstance().getConnection();
+            String query = "DELETE FROM " + getTableNameWithQuotes(tableName) +
+                    " WHERE " + idColumn + " = ?";
+
+            stmt = conn.prepareStatement(query);
+
+            // Устанавливаем параметр в зависимости от типа
+            if (idValue instanceof Integer) {
+                stmt.setInt(1, (Integer) idValue);
+            } else if (idValue instanceof Long) {
+                stmt.setLong(1, (Long) idValue);
+            } else if (idValue instanceof String) {
+                stmt.setString(1, (String) idValue);
+            } else {
+                stmt.setObject(1, idValue);
+            }
+
+            int rowsAffected = stmt.executeUpdate();
+            return rowsAffected > 0;
+
+        } catch (SQLException e) {
+            e.printStackTrace();
+            System.err.println("Ошибка при удалении записи из таблицы " + tableName +
+                    ": " + e.getMessage());
+            return false;
+        } finally {
+            try {
+                if (stmt != null) stmt.close();
+            } catch (SQLException e) {
+                e.printStackTrace();
+            }
+        }
     }
 
     // Получить одну запись по ID
     public Object[] getRecordById(String tableName, String idColumn, Object idValue) {
-        String query = "SELECT * FROM " + getTableNameWithQuotes(tableName) +
-                " WHERE " + idColumn + " = " + formatValue(idValue);
-
         Connection conn = null;
-        Statement stmt = null;
+        PreparedStatement stmt = null;
         ResultSet rs = null;
 
         try {
             conn = DatabaseManager.getInstance().getConnection();
-            stmt = conn.createStatement();
-            rs = stmt.executeQuery(query);
+            String query = "SELECT * FROM " + getTableNameWithQuotes(tableName) +
+                    " WHERE " + idColumn + " = ?";
+
+            stmt = conn.prepareStatement(query);
+
+            // Устанавливаем параметр в зависимости от типа
+            if (idValue instanceof Integer) {
+                stmt.setInt(1, (Integer) idValue);
+            } else if (idValue instanceof Long) {
+                stmt.setLong(1, (Long) idValue);
+            } else if (idValue instanceof String) {
+                stmt.setString(1, (String) idValue);
+            } else {
+                stmt.setObject(1, idValue);
+            }
+
+            rs = stmt.executeQuery();
 
             if (rs.next()) {
                 ResultSetMetaData metaData = rs.getMetaData();
@@ -58,6 +102,8 @@ public class CRUDController {
             }
         } catch (SQLException e) {
             e.printStackTrace();
+            System.err.println("Ошибка при получении записи из таблицы " + tableName +
+                    " по ID " + idValue + ": " + e.getMessage());
         } finally {
             try {
                 if (rs != null) rs.close();
@@ -73,7 +119,7 @@ public class CRUDController {
     public List<Object[]> getLookupValues(String tableName, String idColumn, String... displayColumns) {
         List<Object[]> result = new ArrayList<>();
         Connection conn = null;
-        Statement stmt = null;
+        PreparedStatement stmt = null;
         ResultSet rs = null;
 
         try {
@@ -85,8 +131,8 @@ public class CRUDController {
             }
             query.append(" FROM ").append(getTableNameWithQuotes(tableName)).append(" ORDER BY 1");
 
-            stmt = conn.createStatement();
-            rs = stmt.executeQuery(query.toString());
+            stmt = conn.prepareStatement(query.toString());
+            rs = stmt.executeQuery();
 
             while (rs.next()) {
                 Object[] row = new Object[1 + displayColumns.length];
@@ -155,30 +201,57 @@ public class CRUDController {
                         "JOIN customer c ON r.customer_id = c.customer_id " +
                         "ORDER BY r.rent_id";
 
+            case "studio":
+                return "SELECT studio_id, name AS название, country AS страна FROM studio ORDER BY name";
+
             default:
                 return "SELECT * FROM " + getTableNameWithQuotes(tableName) + " ORDER BY 1";
         }
     }
 
-    private String getInsertQuery(String tableName, Object[] values) {
-        StringBuilder query = new StringBuilder("INSERT INTO " + getTableNameWithQuotes(tableName) + " (");
-        StringBuilder placeholders = new StringBuilder(") VALUES (");
+    // Метод для получения имени таблицы с кавычками (для зарезервированных слов)
+    private String getTableNameWithQuotes(String tableName) {
+        if (tableName.equalsIgnoreCase("cast")) {
+            return "\"cast\"";
+        }
+        return tableName;
+    }
 
+    // Безопасный метод для добавления записи (использует PreparedStatement)
+    private boolean addRecordSafe(String tableName, Object[] values) {
         Connection conn = null;
+        PreparedStatement stmt = null;
+
         try {
             conn = DatabaseManager.getInstance().getConnection();
+
+            // Получаем информацию о колонках
             DatabaseMetaData metaData = conn.getMetaData();
             ResultSet columns = metaData.getColumns(null, null, tableName, null);
 
             List<String> columnNames = new ArrayList<>();
             while (columns.next()) {
                 String columnName = columns.getString("COLUMN_NAME");
-                if (!columnName.toLowerCase().contains("id") ||
-                        columnName.toLowerCase().equals(tableName.toLowerCase() + "_id")) {
+                // Пропускаем auto-increment колонки
+                String isAutoincrement = columns.getString("IS_AUTOINCREMENT");
+                if (!"YES".equals(isAutoincrement) &&
+                        !columnName.toLowerCase().equals(tableName.toLowerCase() + "_id")) {
                     columnNames.add(columnName);
                 }
             }
             columns.close();
+
+            // Проверяем количество значений
+            if (values.length != columnNames.size()) {
+                System.err.println("Ошибка: количество значений (" + values.length +
+                        ") не совпадает с количеством колонок (" + columnNames.size() +
+                        ") для таблицы " + tableName);
+                return false;
+            }
+
+            // Строим запрос с параметрами
+            StringBuilder query = new StringBuilder("INSERT INTO " + getTableNameWithQuotes(tableName) + " (");
+            StringBuilder placeholders = new StringBuilder(") VALUES (");
 
             for (int i = 0; i < columnNames.size(); i++) {
                 if (i > 0) {
@@ -186,71 +259,104 @@ public class CRUDController {
                     placeholders.append(", ");
                 }
                 query.append(columnNames.get(i));
-                placeholders.append(formatValue(values[i]));
+                placeholders.append("?");
             }
+
+            query.append(placeholders).append(")");
+
+            System.out.println("SQL запрос: " + query.toString());
+
+            stmt = conn.prepareStatement(query.toString());
+
+            // Устанавливаем значения
+            for (int i = 0; i < values.length; i++) {
+                stmt.setObject(i + 1, values[i]);
+            }
+
+            int rowsAffected = stmt.executeUpdate();
+            return rowsAffected > 0;
 
         } catch (SQLException e) {
             e.printStackTrace();
+            System.err.println("Ошибка при добавлении записи в таблицу " + tableName +
+                    ": " + e.getMessage());
+            return false;
+        } finally {
+            try {
+                if (stmt != null) stmt.close();
+            } catch (SQLException e) {
+                e.printStackTrace();
+            }
         }
-
-        return query.toString() + placeholders.toString() + ")";
     }
 
-    private String getUpdateQuery(String tableName, Object[] values, String idColumn, Object idValue) {
-        StringBuilder query = new StringBuilder("UPDATE " + getTableNameWithQuotes(tableName) + " SET ");
-
+    // Безопасный метод для обновления записи
+    private boolean updateRecordSafe(String tableName, Object[] values, String idColumn, Object idValue) {
         Connection conn = null;
+        PreparedStatement stmt = null;
+
         try {
             conn = DatabaseManager.getInstance().getConnection();
+
+            // Получаем информацию о колонках (исключая ID колонку)
             DatabaseMetaData metaData = conn.getMetaData();
             ResultSet columns = metaData.getColumns(null, null, tableName, null);
 
             List<String> columnNames = new ArrayList<>();
             while (columns.next()) {
                 String columnName = columns.getString("COLUMN_NAME");
-                if (!columnName.toLowerCase().contains("id") ||
-                        columnName.toLowerCase().equals(tableName.toLowerCase() + "_id")) {
+                // Пропускаем ID колонку
+                if (!columnName.equalsIgnoreCase(idColumn) &&
+                        !columnName.toLowerCase().equals(tableName.toLowerCase() + "_id")) {
                     columnNames.add(columnName);
                 }
             }
             columns.close();
 
+            // Проверяем количество значений
+            if (values.length != columnNames.size()) {
+                System.err.println("Ошибка: количество значений (" + values.length +
+                        ") не совпадает с количеством колонок (" + columnNames.size() +
+                        ") для таблицы " + tableName);
+                return false;
+            }
+
+            // Строим запрос с параметрами
+            StringBuilder query = new StringBuilder("UPDATE " + getTableNameWithQuotes(tableName) + " SET ");
+
             for (int i = 0; i < columnNames.size(); i++) {
                 if (i > 0) query.append(", ");
-                query.append(columnNames.get(i)).append(" = ").append(formatValue(values[i]));
+                query.append(columnNames.get(i)).append(" = ?");
             }
+
+            query.append(" WHERE ").append(idColumn).append(" = ?");
+
+            System.out.println("SQL запрос: " + query.toString());
+
+            stmt = conn.prepareStatement(query.toString());
+
+            // Устанавливаем значения
+            for (int i = 0; i < values.length; i++) {
+                stmt.setObject(i + 1, values[i]);
+            }
+
+            // Устанавливаем ID значение
+            stmt.setObject(values.length + 1, idValue);
+
+            int rowsAffected = stmt.executeUpdate();
+            return rowsAffected > 0;
 
         } catch (SQLException e) {
             e.printStackTrace();
-        }
-
-        query.append(" WHERE ").append(idColumn).append(" = ").append(formatValue(idValue));
-        return query.toString();
-    }
-
-    private String getDeleteQuery(String tableName, String idColumn, Object idValue) {
-        return "DELETE FROM " + getTableNameWithQuotes(tableName) +
-                " WHERE " + idColumn + " = " + formatValue(idValue);
-    }
-
-    private String getTableNameWithQuotes(String tableName) {
-        if (tableName.equals("cast")) {
-            return "\"cast\"";
-        }
-        return tableName;
-    }
-
-    private String formatValue(Object value) {
-        if (value == null) {
-            return "NULL";
-        } else if (value instanceof String) {
-            return "'" + value.toString().replace("'", "''") + "'";
-        } else if (value instanceof Boolean) {
-            return ((Boolean) value) ? "TRUE" : "FALSE";
-        } else if (value instanceof java.util.Date) {
-            return "'" + new java.sql.Date(((java.util.Date) value).getTime()) + "'";
-        } else {
-            return value.toString();
+            System.err.println("Ошибка при обновлении записи в таблице " + tableName +
+                    ": " + e.getMessage());
+            return false;
+        } finally {
+            try {
+                if (stmt != null) stmt.close();
+            } catch (SQLException e) {
+                e.printStackTrace();
+            }
         }
     }
 
@@ -293,25 +399,5 @@ public class CRUDController {
         }
 
         return model;
-    }
-
-    private int executeUpdate(String query) {
-        Connection conn = null;
-        Statement stmt = null;
-
-        try {
-            conn = DatabaseManager.getInstance().getConnection();
-            stmt = conn.createStatement();
-            return stmt.executeUpdate(query);
-        } catch (SQLException e) {
-            e.printStackTrace();
-            return 0;
-        } finally {
-            try {
-                if (stmt != null) stmt.close();
-            } catch (SQLException e) {
-                e.printStackTrace();
-            }
-        }
     }
 }
