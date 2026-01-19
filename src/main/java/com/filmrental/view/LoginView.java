@@ -21,7 +21,7 @@ public class LoginView extends JFrame {
         setTitle("Вход в систему - Прокат фильмов");
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         setSize(400, 300);
-        setLocationRelativeTo(null); // Центрируем окно
+        setLocationRelativeTo(null);
         setResizable(false);
 
         // Основная панель
@@ -43,20 +43,42 @@ public class LoginView extends JFrame {
         // Логин
         gbc.gridx = 0;
         gbc.gridy = 0;
-        inputPanel.add(new JLabel("Логин:"), gbc);
+        JLabel loginLabel = new JLabel("Логин:");
+        loginLabel.setFont(new Font("Arial", Font.BOLD, 12));
+        inputPanel.add(loginLabel, gbc);
 
         gbc.gridx = 1;
         loginField = new JTextField(20);
+        loginField.setFont(new Font("Arial", Font.PLAIN, 12));
         inputPanel.add(loginField, gbc);
 
         // Пароль
         gbc.gridx = 0;
         gbc.gridy = 1;
-        inputPanel.add(new JLabel("Пароль:"), gbc);
+        JLabel passwordLabel = new JLabel("Пароль:");
+        passwordLabel.setFont(new Font("Arial", Font.BOLD, 12));
+        inputPanel.add(passwordLabel, gbc);
 
         gbc.gridx = 1;
         passwordField = new JPasswordField(20);
+        passwordField.setFont(new Font("Arial", Font.PLAIN, 12));
         inputPanel.add(passwordField, gbc);
+
+        // Подсказка с логинами
+        gbc.gridx = 0;
+        gbc.gridy = 2;
+        gbc.gridwidth = 2;
+        JLabel hintLabel = new JLabel(
+                "<html><div style='text-align: center;'>" +
+                        "Доступные логины:<br>" +
+                        "<b>admin</b> - полный доступ<br>" +
+                        "<b>manager</b> - только просмотр отчетов" +
+                        "</div></html>",
+                SwingConstants.CENTER
+        );
+        hintLabel.setFont(new Font("Arial", Font.ITALIC, 10));
+        hintLabel.setForeground(Color.GRAY);
+        inputPanel.add(hintLabel, gbc);
 
         mainPanel.add(inputPanel, BorderLayout.CENTER);
 
@@ -91,6 +113,9 @@ public class LoginView extends JFrame {
         mainPanel.add(buttonPanel, BorderLayout.SOUTH);
 
         add(mainPanel);
+
+        // Фокус на поле логина при открытии
+        SwingUtilities.invokeLater(() -> loginField.requestFocus());
     }
 
     private void attemptLogin() {
@@ -109,9 +134,11 @@ public class LoginView extends JFrame {
 
             if (login.isEmpty()) {
                 loginField.setBorder(BorderFactory.createLineBorder(Color.RED, 2));
+                loginField.requestFocus();
             }
             if (password.isEmpty()) {
                 passwordField.setBorder(BorderFactory.createLineBorder(Color.RED, 2));
+                passwordField.requestFocus();
             }
             return;
         }
@@ -120,17 +147,21 @@ public class LoginView extends JFrame {
 
         if (role != null) {
             // Успешная авторизация
+            logLoginAttempt(login, true);
+
             dispose(); // Закрываем окно входа
 
             // Открываем главное меню
             SwingUtilities.invokeLater(new Runnable() {
                 @Override
                 public void run() {
-                    new MainMenuView(role).setVisible(true);
+                    new MainMenuView(role, login).setVisible(true);
                 }
             });
         } else {
             // Ошибка авторизации
+            logLoginAttempt(login, false);
+
             JOptionPane.showMessageDialog(this,
                     "Неверный логин или пароль",
                     "Ошибка авторизации",
@@ -140,10 +171,17 @@ public class LoginView extends JFrame {
             loginField.setBorder(BorderFactory.createLineBorder(Color.RED, 2));
             passwordField.setBorder(BorderFactory.createLineBorder(Color.RED, 2));
 
-            // Очистка полей
+            // Очистка поля пароля
             passwordField.setText("");
             loginField.requestFocus();
+            loginField.selectAll();
         }
+    }
+
+    private void logLoginAttempt(String login, boolean success) {
+        String status = success ? "УСПЕШНО" : "НЕУДАЧНО";
+        System.out.println("Попытка входа: " + login + " - " + status + " - " +
+                new java.util.Date());
     }
 
     public static void main(String[] args) {
@@ -151,7 +189,8 @@ public class LoginView extends JFrame {
         SwingUtilities.invokeLater(new Runnable() {
             @Override
             public void run() {
-                new LoginView().setVisible(true);
+                LoginView loginView = new LoginView();
+                loginView.setVisible(true);
             }
         });
     }
