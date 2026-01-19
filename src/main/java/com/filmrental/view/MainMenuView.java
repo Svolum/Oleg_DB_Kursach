@@ -36,6 +36,7 @@ public class MainMenuView extends JFrame {
             // Панель для админа - таблицы и отчеты
 
             // Панель таблиц
+            // В методе initializeUI() в секции для admin:
             JPanel tablesPanel = createSectionPanel("Таблицы Базы Данных",
                     new String[]{
                             "Фильмы",
@@ -45,7 +46,8 @@ public class MainMenuView extends JFrame {
                             "Актёрские составы",
                             "Режиссеры",
                             "Режиссёрские составы",
-                            "Группы студий"
+                            "Группы студий",
+                            "Студии"  // Добавил студии
                     },
                     new ActionListener() {
                         @Override
@@ -135,13 +137,43 @@ public class MainMenuView extends JFrame {
     }
 
     private void openTableView(String tableName) {
-        // Преобразуем русские названия в английские имена таблиц
         String tableDbName = getTableDbName(tableName);
         if (tableDbName != null) {
             SwingUtilities.invokeLater(new Runnable() {
                 @Override
                 public void run() {
-                    new TableView(tableDbName).setVisible(true);
+                    switch (tableDbName) {
+                        case "film":
+                            new FilmCRUDView().setVisible(true);
+                            break;
+                        case "customer":
+                            new CustomerCRUDView().setVisible(true);
+                            break;
+                        case "rent":
+                            new RentCRUDView().setVisible(true);
+                            break;
+                        case "actor":
+                            new ActorCRUDView().setVisible(true);
+                            break;
+                        case "cast":
+                            new CastCRUDView().setVisible(true);
+                            break;
+                        case "director":
+                            new DirectorCRUDView().setVisible(true);
+                            break;
+                        case "directing_staff":
+                            new DirectingStaffCRUDView().setVisible(true);
+                            break;
+                        case "group_of_film_studios":
+                            new GroupOfFilmStudiosCRUDView().setVisible(true);
+                            break;
+                        case "studio":
+                            new StudioCRUDView().setVisible(true);
+                            break;
+                        default:
+                            new CRUDView(tableDbName).setVisible(true);
+                            break;
+                    }
                 }
             });
         }
@@ -153,10 +185,11 @@ public class MainMenuView extends JFrame {
             case "Клиенты": return "customer";
             case "Прокаты": return "rent";
             case "Актеры": return "actor";
-            case "Актёрские составы": return "cast"; // Зарезервированное слово
+            case "Актёрские составы": return "cast";
             case "Режиссеры": return "director";
             case "Режиссёрские составы": return "directing_staff";
             case "Группы студий": return "group_of_film_studios";
+            case "Студии": return "studio";  // Добавил
             default: return null;
         }
     }
