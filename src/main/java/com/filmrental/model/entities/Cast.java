@@ -1,0 +1,4 @@
+package com.filmrental.model.entities;
+
+public class Cast {
+}
