@@ -1,23 +1,29 @@
 package com.filmrental.view;
 
+import com.filmrental.controller.ExcelExporter;
 import com.filmrental.controller.ReportController;
 import javax.swing.*;
+import javax.swing.filechooser.FileNameExtensionFilter;
 import javax.swing.table.DefaultTableModel;
 import java.awt.*;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
+import java.io.File;
 
 public class ReportView extends JFrame {
     private String reportName;
     private ReportController reportController;
+    private ExcelExporter excelExporter;
     private JTable table;
     private JPanel filterPanel;
     private JComboBox<String> directorComboBox;
     private JLabel countLabel;
+    private DefaultTableModel currentModel;
 
     public ReportView(String reportName) {
         this.reportName = reportName;
         this.reportController = new ReportController();
+        this.excelExporter = new ExcelExporter();
         initializeUI();
         loadReportData();
     }
@@ -140,9 +146,15 @@ public class ReportView extends JFrame {
         // Правая часть - кнопки
         JPanel buttonPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT));
 
+        // Кнопка экспорта в Excel
+        JButton exportButton = new JButton("Экспорт в Excel");
+        exportButton.setIcon(new ImageIcon("excel.png")); // Можно добавить иконку
+        exportButton.setBackground(new Color(0, 120, 0));
+        exportButton.setForeground(Color.WHITE);
+        exportButton.addActionListener(e -> exportToExcel());
+
         // Кнопка обновления
         JButton refreshButton = new JButton("Обновить");
-        refreshButton.setIcon(new ImageIcon("refresh.png")); // Можно добавить иконку
         refreshButton.addActionListener(e -> {
             if (reportName.equals("Фильмы режиссера") && directorComboBox != null) {
                 // Обновляем список режиссеров
@@ -155,6 +167,7 @@ public class ReportView extends JFrame {
         JButton backButton = new JButton("Назад");
         backButton.addActionListener(e -> dispose());
 
+        buttonPanel.add(exportButton);
         buttonPanel.add(refreshButton);
         buttonPanel.add(backButton);
         bottomPanel.add(buttonPanel, BorderLayout.EAST);
@@ -274,6 +287,7 @@ public class ReportView extends JFrame {
         }
 
         table.setModel(model);
+        currentModel = model;
         updateRecordCount(model.getRowCount());
 
         // Настраиваем ширину столбцов
@@ -306,9 +320,11 @@ public class ReportView extends JFrame {
             emptyModel.addColumn("Информация");
             emptyModel.addRow(new Object[]{"У режиссера \"" + directorName + "\" не найдено фильмов в базе данных"});
             table.setModel(emptyModel);
+            currentModel = emptyModel;
             updateRecordCount(0);
         } else {
             table.setModel(model);
+            currentModel = model;
             updateRecordCount(model.getRowCount());
         }
 
@@ -321,6 +337,108 @@ public class ReportView extends JFrame {
             for (int i = 0; i < colCount; i++) {
                 table.getColumnModel().getColumn(i).setPreferredWidth(colWidth);
             }
+        }
+    }
+
+    private void exportToExcel() {
+        if (currentModel == null || currentModel.getRowCount() == 0) {
+            JOptionPane.showMessageDialog(this,
+                    "Нет данных для экспорта",
+                    "Внимание",
+                    JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+
+        // Создаем диалог выбора файла
+        JFileChooser fileChooser = new JFileChooser();
+        fileChooser.setDialogTitle("Сохранить отчет в Excel");
+        fileChooser.setSelectedFile(new File(reportName + ".xlsx"));
+
+        // Фильтр для Excel файлов
+        FileNameExtensionFilter filter = new FileNameExtensionFilter(
+                "Excel files (*.xlsx)", "xlsx");
+        fileChooser.setFileFilter(filter);
+
+        int userSelection = fileChooser.showSaveDialog(this);
+
+        if (userSelection == JFileChooser.APPROVE_OPTION) {
+            File fileToSave = fileChooser.getSelectedFile();
+
+            // Добавляем расширение .xlsx если не указано
+            String filePath = fileToSave.getAbsolutePath();
+            if (!filePath.toLowerCase().endsWith(".xlsx")) {
+                filePath += ".xlsx";
+                fileToSave = new File(filePath);
+            }
+
+            // Проверяем, существует ли файл
+            if (fileToSave.exists()) {
+                int confirm = JOptionPane.showConfirmDialog(this,
+                        "Файл уже существует. Перезаписать?",
+                        "Подтверждение",
+                        JOptionPane.YES_NO_OPTION);
+
+                if (confirm != JOptionPane.YES_OPTION) {
+                    return;
+                }
+            }
+
+            // Показываем прогресс
+            JDialog progressDialog = new JDialog(this, "Экспорт в Excel", true);
+            progressDialog.setSize(300, 100);
+            progressDialog.setLocationRelativeTo(this);
+            progressDialog.setLayout(new BorderLayout());
+
+            JLabel progressLabel = new JLabel("Экспорт данных...", SwingConstants.CENTER);
+            progressDialog.add(progressLabel, BorderLayout.CENTER);
+
+            // Запускаем экспорт в отдельном потоке
+            String finalFilePath = filePath;
+            new Thread(() -> {
+                try {
+                    boolean success = excelExporter.exportToExcel(currentModel, reportName, finalFilePath);
+
+                    SwingUtilities.invokeLater(() -> {
+                        progressDialog.dispose();
+
+                        if (success) {
+                            JOptionPane.showMessageDialog(this,
+                                    "Отчет успешно экспортирован в:\n" + finalFilePath,
+                                    "Успех",
+                                    JOptionPane.INFORMATION_MESSAGE);
+
+                            // Опционально: открыть файл после сохранения
+                            int openFile = JOptionPane.showConfirmDialog(this,
+                                    "Открыть файл?",
+                                    "Файл сохранен",
+                                    JOptionPane.YES_NO_OPTION);
+
+                            if (openFile == JOptionPane.YES_OPTION) {
+                                try {
+                                    Desktop.getDesktop().open(new File(finalFilePath));
+                                } catch (Exception e) {
+                                    // Игнорируем ошибки открытия файла
+                                }
+                            }
+                        } else {
+                            JOptionPane.showMessageDialog(this,
+                                    "Ошибка при экспорте отчета",
+                                    "Ошибка",
+                                    JOptionPane.ERROR_MESSAGE);
+                        }
+                    });
+                } catch (Exception e) {
+                    SwingUtilities.invokeLater(() -> {
+                        progressDialog.dispose();
+                        JOptionPane.showMessageDialog(this,
+                                "Ошибка при экспорте: " + e.getMessage(),
+                                "Ошибка",
+                                JOptionPane.ERROR_MESSAGE);
+                    });
+                }
+            }).start();
+
+            progressDialog.setVisible(true);
         }
     }
 

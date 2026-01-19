@@ -33,7 +33,7 @@ public class DatabaseManager {
                     props.load(input);
                 } else {
                     // Если файл не найден, используем значения по умолчанию
-                    props.setProperty("db.url", "jdbc:postgresql://localhost:5432/Oleg_DB_Kursach");
+                    props.setProperty("db.url", "jdbc:postgresql://localhost:5432/Oleg_DB_Kursach_2");
                     props.setProperty("db.username", "postgres");
                     props.setProperty("db.password", "root");
                 }
