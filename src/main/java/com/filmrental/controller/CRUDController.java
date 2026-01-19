@@ -6,6 +6,8 @@ import java.sql.*;
 import java.util.ArrayList;
 import java.util.List;
 
+import java.sql.*;
+
 public class CRUDController {
 
     // Получить все записи таблицы
@@ -25,44 +27,7 @@ public class CRUDController {
     }
 
     // Удалить запись
-    public boolean deleteRecord(String tableName, String idColumn, Object idValue) {
-        Connection conn = null;
-        PreparedStatement stmt = null;
 
-        try {
-            conn = DatabaseManager.getInstance().getConnection();
-            String query = "DELETE FROM " + getTableNameWithQuotes(tableName) +
-                    " WHERE " + idColumn + " = ?";
-
-            stmt = conn.prepareStatement(query);
-
-            // Устанавливаем параметр в зависимости от типа
-            if (idValue instanceof Integer) {
-                stmt.setInt(1, (Integer) idValue);
-            } else if (idValue instanceof Long) {
-                stmt.setLong(1, (Long) idValue);
-            } else if (idValue instanceof String) {
-                stmt.setString(1, (String) idValue);
-            } else {
-                stmt.setObject(1, idValue);
-            }
-
-            int rowsAffected = stmt.executeUpdate();
-            return rowsAffected > 0;
-
-        } catch (SQLException e) {
-            e.printStackTrace();
-            System.err.println("Ошибка при удалении записи из таблицы " + tableName +
-                    ": " + e.getMessage());
-            return false;
-        } finally {
-            try {
-                if (stmt != null) stmt.close();
-            } catch (SQLException e) {
-                e.printStackTrace();
-            }
-        }
-    }
 
     // Получить одну запись по ID
     public Object[] getRecordById(String tableName, String idColumn, Object idValue) {
@@ -399,5 +364,391 @@ public class CRUDController {
         }
 
         return model;
+    }
+
+
+    // ... остальные методы остаются без изменений ...
+
+    // Безопасный метод для удаления записи
+    public String deleteRecord(String tableName, String idColumn, Object idValue) {
+        Connection conn = null;
+        PreparedStatement stmt = null;
+
+        try {
+            conn = DatabaseManager.getInstance().getConnection();
+            String query = "DELETE FROM " + getTableNameWithQuotes(tableName) +
+                    " WHERE " + idColumn + " = ?";
+
+            stmt = conn.prepareStatement(query);
+
+            // Устанавливаем параметр в зависимости от типа
+            if (idValue instanceof Integer) {
+                stmt.setInt(1, (Integer) idValue);
+            } else if (idValue instanceof Long) {
+                stmt.setLong(1, (Long) idValue);
+            } else if (idValue instanceof String) {
+                stmt.setString(1, (String) idValue);
+            } else {
+                stmt.setObject(1, idValue);
+            }
+
+            int rowsAffected = stmt.executeUpdate();
+            if (rowsAffected > 0) {
+                return "SUCCESS";
+            } else {
+                return "NOT_FOUND";
+            }
+
+        } catch (SQLException e) {
+            // Анализируем ошибку
+            return analyzeDeleteError(e, tableName);
+        } finally {
+            try {
+                if (stmt != null) stmt.close();
+            } catch (SQLException e) {
+                e.printStackTrace();
+            }
+        }
+    }
+
+    // Анализ ошибок удаления
+    private String analyzeDeleteError(SQLException e, String tableName) {
+        String errorMessage = e.getMessage();
+
+        // Проверяем, есть ли связанные записи (RESTRICT constraint)
+        if (errorMessage.contains("violates foreign key constraint") &&
+                errorMessage.contains("on table")) {
+
+            // Извлекаем информацию о связанной таблице
+            String relatedTable = extractRelatedTable(errorMessage);
+
+            // Формируем понятное сообщение в зависимости от таблицы
+            return getRestrictErrorMessage(tableName, relatedTable);
+        }
+
+        // Для других ошибок возвращаем общее сообщение
+        return "DATABASE_ERROR: " + e.getMessage();
+    }
+
+    // Извлечение имени связанной таблицы из сообщения об ошибке
+    private String extractRelatedTable(String errorMessage) {
+        // Пример ошибки: "violates foreign key constraint "cast_film_id_fkey" on table "cast""
+        try {
+            // Ищем "on table"
+            int startIndex = errorMessage.indexOf("on table \"") + 10;
+            int endIndex = errorMessage.indexOf("\"", startIndex);
+            if (startIndex > 10 && endIndex > startIndex) {
+                return errorMessage.substring(startIndex, endIndex);
+            }
+        } catch (Exception e) {
+            // Если не удалось извлечь, возвращаем общее сообщение
+        }
+        return "related table";
+    }
+
+    // Формирование понятных сообщений об ошибках RESTRICT
+    private String getRestrictErrorMessage(String tableName, String relatedTable) {
+        String russianTableName = getRussianTableName(tableName);
+        String russianRelatedTable = getRussianTableName(relatedTable);
+
+        switch (tableName) {
+            case "film":
+                return String.format(
+                        "RESTRICT_FILM: Невозможно удалить фильм, так как он связан с таблицей \"%s\". " +
+                                "Сначала удалите связанные записи.",
+                        russianRelatedTable
+                );
+
+            case "customer":
+                return String.format(
+                        "RESTRICT_CUSTOMER: Невозможно удалить клиента, так как он связан с таблицей \"%s\". " +
+                                "Сначала удалите связанные записи.",
+                        russianRelatedTable
+                );
+
+            case "actor":
+                return String.format(
+                        "RESTRICT_ACTOR: Невозможно удалить актера, так как он связан с таблицей \"%s\". " +
+                                "Сначала удалите связанные записи.",
+                        russianRelatedTable
+                );
+
+            case "director":
+                return String.format(
+                        "RESTRICT_DIRECTOR: Невозможно удалить режиссера, так как он связан с таблицей \"%s\". " +
+                                "Сначала удалите связанные записи.",
+                        russianRelatedTable
+                );
+
+            case "studio":
+                return String.format(
+                        "RESTRICT_STUDIO: Невозможно удалить студию, так как она связана с таблицей \"%s\". " +
+                                "Сначала удалите связанные записи.",
+                        russianRelatedTable
+                );
+
+            default:
+                return String.format(
+                        "RESTRICT: Невозможно удалить запись из таблицы \"%s\", " +
+                                "так как она связана с таблицей \"%s\". " +
+                                "Сначала удалите связанные записи.",
+                        russianTableName, russianRelatedTable
+                );
+        }
+    }
+
+    // Метод для получения русских названий таблиц
+    public String getRussianTableName(String englishName) {
+        switch (englishName) {
+            case "film": return "Фильмы";
+            case "customer": return "Клиенты";
+            case "rent": return "Прокаты";
+            case "actor": return "Актеры";
+            case "cast": return "Актёрские составы";
+            case "director": return "Режиссеры";
+            case "directing_staff": return "Режиссёрские составы";
+            case "group_of_film_studios": return "Группы студий";
+            case "studio": return "Студии";
+            default: return englishName;
+        }
+    }
+
+    // Метод для проверки существования связанных записей перед удалением
+    public boolean hasRelatedRecords(String tableName, String idColumn, Object idValue) {
+        Connection conn = null;
+        PreparedStatement stmt = null;
+        ResultSet rs = null;
+
+        try {
+            conn = DatabaseManager.getInstance().getConnection();
+
+            // Определяем какие таблицы ссылаются на удаляемую запись
+            String[] relatedTables = getRelatedTables(tableName);
+
+            for (String relatedTable : relatedTables) {
+                String foreignKeyColumn = getForeignKeyColumn(tableName, relatedTable);
+                if (foreignKeyColumn != null) {
+                    String query = String.format(
+                            "SELECT COUNT(*) FROM %s WHERE %s = ?",
+                            getTableNameWithQuotes(relatedTable),
+                            foreignKeyColumn
+                    );
+
+                    stmt = conn.prepareStatement(query);
+                    if (idValue instanceof Integer) {
+                        stmt.setInt(1, (Integer) idValue);
+                    } else if (idValue instanceof Long) {
+                        stmt.setLong(1, (Long) idValue);
+                    } else if (idValue instanceof String) {
+                        stmt.setString(1, (String) idValue);
+                    } else {
+                        stmt.setObject(1, idValue);
+                    }
+
+                    rs = stmt.executeQuery();
+                    if (rs.next() && rs.getInt(1) > 0) {
+                        return true; // Найдены связанные записи
+                    }
+
+                    rs.close();
+                    stmt.close();
+                }
+            }
+
+            return false;
+
+        } catch (SQLException e) {
+            e.printStackTrace();
+            return false;
+        } finally {
+            try {
+                if (rs != null) rs.close();
+                if (stmt != null) stmt.close();
+            } catch (SQLException e) {
+                e.printStackTrace();
+            }
+        }
+    }
+
+    // Получение списка таблиц, которые ссылаются на данную таблицу
+    private String[] getRelatedTables(String tableName) {
+        switch (tableName) {
+            case "film":
+                return new String[]{"cast", "directing_staff", "rent", "group_of_film_studios"};
+            case "customer":
+                return new String[]{"rent"};
+            case "actor":
+                return new String[]{"cast"};
+            case "director":
+                return new String[]{"directing_staff"};
+            case "studio":
+                return new String[]{"group_of_film_studios"};
+            default:
+                return new String[]{};
+        }
+    }
+
+    // Получение имени foreign key колонки
+    private String getForeignKeyColumn(String mainTable, String relatedTable) {
+        switch (mainTable) {
+            case "film":
+                switch (relatedTable) {
+                    case "cast": return "film_id";
+                    case "directing_staff": return "film_id";
+                    case "rent": return "film_id";
+                    case "group_of_film_studios": return "film_id";
+                }
+                break;
+            case "customer":
+                if ("rent".equals(relatedTable)) return "customer_id";
+                break;
+            case "actor":
+                if ("cast".equals(relatedTable)) return "actor_id";
+                break;
+            case "director":
+                if ("directing_staff".equals(relatedTable)) return "director_id";
+                break;
+            case "studio":
+                if ("group_of_film_studios".equals(relatedTable)) return "studio_id";
+                break;
+        }
+        return null;
+    }
+
+    // Метод для получения списка связанных записей
+    public List<String> getRelatedRecordsInfo(String tableName, String idColumn, Object idValue) {
+        List<String> relatedInfo = new ArrayList<>();
+        Connection conn = null;
+        PreparedStatement stmt = null;
+        ResultSet rs = null;
+
+        try {
+            conn = DatabaseManager.getInstance().getConnection();
+            String[] relatedTables = getRelatedTables(tableName);
+
+            for (String relatedTable : relatedTables) {
+                String foreignKeyColumn = getForeignKeyColumn(tableName, relatedTable);
+                if (foreignKeyColumn != null) {
+                    String query = getRelatedRecordsQuery(tableName, relatedTable, foreignKeyColumn);
+
+                    stmt = conn.prepareStatement(query);
+                    if (idValue instanceof Integer) {
+                        stmt.setInt(1, (Integer) idValue);
+                    } else if (idValue instanceof Long) {
+                        stmt.setLong(1, (Long) idValue);
+                    } else if (idValue instanceof String) {
+                        stmt.setString(1, (String) idValue);
+                    } else {
+                        stmt.setObject(1, idValue);
+                    }
+
+                    rs = stmt.executeQuery();
+
+                    int count = 0;
+                    while (rs.next()) {
+                        count++;
+                        if (count <= 5) { // Показываем только первые 5 записей
+                            String info = formatRelatedRecord(relatedTable, rs);
+                            relatedInfo.add(info);
+                        }
+                    }
+
+                    if (count > 0) {
+                        relatedInfo.add(0, String.format(
+                                "Найдено в таблице \"%s\": %d записей",
+                                getRussianTableName(relatedTable), count
+                        ));
+                        if (count > 5) {
+                            relatedInfo.add("... и ещё " + (count - 5) + " записей");
+                        }
+                        relatedInfo.add(""); // Пустая строка для разделения
+                    }
+
+                    rs.close();
+                    stmt.close();
+                }
+            }
+
+        } catch (SQLException e) {
+            e.printStackTrace();
+        } finally {
+            try {
+                if (rs != null) rs.close();
+                if (stmt != null) stmt.close();
+            } catch (SQLException e) {
+                e.printStackTrace();
+            }
+        }
+
+        return relatedInfo;
+    }
+
+    private String getRelatedRecordsQuery(String mainTable, String relatedTable, String foreignKeyColumn) {
+        switch (relatedTable) {
+            case "cast":
+                return "SELECT c.cast_id, f.title AS film_title, " +
+                        "CONCAT(a.actor_name, ' ', a.actor_lastname) AS actor_name " +
+                        "FROM cast c " +
+                        "JOIN film f ON c.film_id = f.film_id " +
+                        "JOIN actor a ON c.actor_id = a.actor_id " +
+                        "WHERE c." + foreignKeyColumn + " = ? " +
+                        "ORDER BY c.cast_id LIMIT 6";
+
+            case "directing_staff":
+                return "SELECT ds.directing_staff_id, f.title AS film_title, " +
+                        "CONCAT(d.director_name, ' ', d.director_lastname) AS director_name " +
+                        "FROM directing_staff ds " +
+                        "JOIN film f ON ds.film_id = f.film_id " +
+                        "JOIN director d ON ds.director_id = d.director_id " +
+                        "WHERE ds." + foreignKeyColumn + " = ? " +
+                        "ORDER BY ds.directing_staff_id LIMIT 6";
+
+            case "rent":
+                return "SELECT r.rent_id, f.title AS film_title, " +
+                        "CONCAT(c.customer_name, ' ', c.customer_lastname) AS customer_name, " +
+                        "r.date_of_issue, r.return_date " +
+                        "FROM rent r " +
+                        "JOIN film f ON r.film_id = f.film_id " +
+                        "JOIN customer c ON r.customer_id = c.customer_id " +
+                        "WHERE r." + foreignKeyColumn + " = ? " +
+                        "ORDER BY r.rent_id LIMIT 6";
+
+            case "group_of_film_studios":
+                return "SELECT g.group_of_film_studios_id, f.title AS film_title, " +
+                        "s.name AS studio_name " +
+                        "FROM group_of_film_studios g " +
+                        "JOIN film f ON g.film_id = f.film_id " +
+                        "JOIN studio s ON g.studio_id = s.studio_id " +
+                        "WHERE g." + foreignKeyColumn + " = ? " +
+                        "ORDER BY g.group_of_film_studios_id LIMIT 6";
+
+            default:
+                return "SELECT * FROM " + getTableNameWithQuotes(relatedTable) +
+                        " WHERE " + foreignKeyColumn + " = ? LIMIT 6";
+        }
+    }
+
+    private String formatRelatedRecord(String tableName, ResultSet rs) throws SQLException {
+        switch (tableName) {
+            case "cast":
+                return String.format("  • ID: %d, Фильм: %s, Актер: %s",
+                        rs.getInt("cast_id"), rs.getString("film_title"), rs.getString("actor_name"));
+
+            case "directing_staff":
+                return String.format("  • ID: %d, Фильм: %s, Режиссер: %s",
+                        rs.getInt("directing_staff_id"), rs.getString("film_title"), rs.getString("director_name"));
+
+            case "rent":
+                return String.format("  • ID: %d, Фильм: %s, Клиент: %s, Выдан: %s",
+                        rs.getInt("rent_id"), rs.getString("film_title"),
+                        rs.getString("customer_name"), rs.getDate("date_of_issue"));
+
+            case "group_of_film_studios":
+                return String.format("  • ID: %d, Фильм: %s, Студия: %s",
+                        rs.getInt("group_of_film_studios_id"), rs.getString("film_title"), rs.getString("studio_name"));
+
+            default:
+                return "  • Связанная запись";
+        }
     }
 }

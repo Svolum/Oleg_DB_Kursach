@@ -58,12 +58,13 @@ public class CustomerCRUDView extends CRUDView {
                     JOptionPane.ERROR_MESSAGE);
         }
     }
+    // В методе deleteSelectedRecord() в CustomerCRUDView.java:
     @Override
     protected void deleteSelectedRecord() {
         int selectedRow = table.getSelectedRow();
         if (selectedRow == -1) {
             JOptionPane.showMessageDialog(this,
-                    "Выберите запись для удаления",
+                    "Выберите клиента для удаления",
                     "Внимание",
                     JOptionPane.WARNING_MESSAGE);
             return;
@@ -72,39 +73,95 @@ public class CustomerCRUDView extends CRUDView {
         int modelRow = table.convertRowIndexToModel(selectedRow);
         DefaultTableModel model = (DefaultTableModel) table.getModel();
         Object idValue = model.getValueAt(modelRow, 0);
+        String customerName = model.getValueAt(modelRow, 1).toString(); // Имя клиента
 
         // Преобразуем ID в Integer
-        Integer recordId;
+        Integer customerId;
         try {
-            recordId = Integer.parseInt(idValue.toString());
+            customerId = Integer.parseInt(idValue.toString());
         } catch (NumberFormatException e) {
             JOptionPane.showMessageDialog(this,
-                    "Ошибка: некорректный ID записи",
+                    "Ошибка: некорректный ID клиента",
                     "Ошибка",
                     JOptionPane.ERROR_MESSAGE);
             return;
         }
 
         int confirm = JOptionPane.showConfirmDialog(this,
-                "Вы уверены, что хотите удалить выбранную запись?",
+                "Вы уверены, что хотите удалить клиента \"" + customerName + "\"?\n" +
+                        "Это также удалит все прокаты этого клиента.",
                 "Подтверждение удаления",
-                JOptionPane.YES_NO_OPTION);
+                JOptionPane.YES_NO_OPTION,
+                JOptionPane.WARNING_MESSAGE);
 
         if (confirm == JOptionPane.YES_OPTION) {
             String idColumn = getIDColumnName();
-            if (controller.deleteRecord(tableName, idColumn, recordId)) {
-                JOptionPane.showMessageDialog(this,
-                        "Запись успешно удалена",
-                        "Успех",
-                        JOptionPane.INFORMATION_MESSAGE);
-                loadTableData();
-            } else {
-                JOptionPane.showMessageDialog(this,
-                        "Ошибка при удалении записи",
-                        "Ошибка",
-                        JOptionPane.ERROR_MESSAGE);
+            String result = controller.deleteRecord(tableName, idColumn, customerId);
+
+            switch (result) {
+                case "SUCCESS":
+                    JOptionPane.showMessageDialog(this,
+                            "Клиент успешно удален",
+                            "Успех",
+                            JOptionPane.INFORMATION_MESSAGE);
+                    loadTableData();
+                    break;
+
+                case "NOT_FOUND":
+                    JOptionPane.showMessageDialog(this,
+                            "Клиент не найден в базе данных",
+                            "Ошибка",
+                            JOptionPane.ERROR_MESSAGE);
+                    loadTableData();
+                    break;
+
+                default:
+                    if (result.startsWith("RESTRICT_")) {
+                        // Показываем подробную информацию о связанных записях
+                        showRestrictErrorDetails(result, tableName, idColumn, customerId, "клиента \"" + customerName + "\"");
+                    } else {
+                        JOptionPane.showMessageDialog(this,
+                                "Ошибка при удалении клиента: " + result,
+                                "Ошибка",
+                                JOptionPane.ERROR_MESSAGE);
+                    }
+                    break;
             }
         }
+    }
+
+    // Метод для показа деталей ошибки RESTRICT
+    private void showRestrictErrorDetails(String errorCode, String tableName,
+                                          String idColumn, Object idValue, String recordName) {
+        // Извлекаем русское название таблицы
+        String russianTableName = controller.getRussianTableName(tableName);
+
+        // Получаем информацию о связанных записях
+        java.util.List<String> relatedInfo = controller.getRelatedRecordsInfo(tableName, idColumn, idValue);
+
+        // Создаем подробное сообщение
+        StringBuilder message = new StringBuilder();
+        message.append("Невозможно удалить ").append(recordName).append(".\n\n");
+        message.append("Причина: у клиента есть активные прокаты фильмов.\n\n");
+
+        if (!relatedInfo.isEmpty()) {
+            message.append("Активные прокаты:\n");
+            for (String info : relatedInfo) {
+                message.append(info).append("\n");
+            }
+            message.append("\n");
+        }
+
+        message.append("Для удаления клиента сначала необходимо:\n");
+        message.append("1. Вернуть все взятые клиентом фильмы\n");
+        message.append("2. Или удалить все записи о прокатах этого клиента\n");
+        message.append("\n");
+        message.append("После этого можно будет удалить клиента.");
+
+        JOptionPane.showMessageDialog(this,
+                message.toString(),
+                "Невозможно удалить клиента",
+                JOptionPane.WARNING_MESSAGE);
     }
 }
 

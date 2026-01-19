@@ -37,6 +37,108 @@ public class FilmCRUDView extends CRUDView {
             new FilmForm(this, record).setVisible(true);
         }
     }
+    @Override
+    protected void deleteSelectedRecord() {
+        int selectedRow = table.getSelectedRow();
+        if (selectedRow == -1) {
+            JOptionPane.showMessageDialog(this,
+                    "Выберите фильм для удаления",
+                    "Внимание",
+                    JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+
+        int modelRow = table.convertRowIndexToModel(selectedRow);
+        DefaultTableModel model = (DefaultTableModel) table.getModel();
+        Object idValue = model.getValueAt(modelRow, 0);
+        String filmTitle = model.getValueAt(modelRow, 1).toString(); // Название фильма
+
+        // Преобразуем ID в Integer
+        Integer filmId;
+        try {
+            filmId = Integer.parseInt(idValue.toString());
+        } catch (NumberFormatException e) {
+            JOptionPane.showMessageDialog(this,
+                    "Ошибка: некорректный ID фильма",
+                    "Ошибка",
+                    JOptionPane.ERROR_MESSAGE);
+            return;
+        }
+
+        int confirm = JOptionPane.showConfirmDialog(this,
+                "Вы уверены, что хотите удалить фильм \"" + filmTitle + "\"?\n" +
+                        "Это также удалит все связанные записи (актерские составы, прокаты и т.д.).",
+                "Подтверждение удаления",
+                JOptionPane.YES_NO_OPTION,
+                JOptionPane.WARNING_MESSAGE);
+
+        if (confirm == JOptionPane.YES_OPTION) {
+            String idColumn = getIDColumnName();
+            String result = controller.deleteRecord(tableName, idColumn, filmId);
+
+            switch (result) {
+                case "SUCCESS":
+                    JOptionPane.showMessageDialog(this,
+                            "Фильм успешно удален",
+                            "Успех",
+                            JOptionPane.INFORMATION_MESSAGE);
+                    loadTableData();
+                    break;
+
+                case "NOT_FOUND":
+                    JOptionPane.showMessageDialog(this,
+                            "Фильм не найден в базе данных",
+                            "Ошибка",
+                            JOptionPane.ERROR_MESSAGE);
+                    loadTableData();
+                    break;
+
+                default:
+                    if (result.startsWith("RESTRICT_")) {
+                        // Показываем подробную информацию о связанных записях
+                        showRestrictErrorDetails(result, tableName, idColumn, filmId, "фильм \"" + filmTitle + "\"");
+                    } else {
+                        JOptionPane.showMessageDialog(this,
+                                "Ошибка при удалении фильма: " + result,
+                                "Ошибка",
+                                JOptionPane.ERROR_MESSAGE);
+                    }
+                    break;
+            }
+        }
+    }
+
+    private void showRestrictErrorDetails(String errorCode, String tableName,
+                                          String idColumn, Object idValue, String recordName) {
+        // Получаем информацию о связанных записях
+        java.util.List<String> relatedInfo = controller.getRelatedRecordsInfo(tableName, idColumn, idValue);
+
+        // Создаем подробное сообщение
+        StringBuilder message = new StringBuilder();
+        message.append("Невозможно удалить ").append(recordName).append(".\n\n");
+        message.append("Причина: фильм связан с другими записями в базе данных.\n\n");
+
+        if (!relatedInfo.isEmpty()) {
+            message.append("Связанные записи:\n");
+            for (String info : relatedInfo) {
+                message.append(info).append("\n");
+            }
+            message.append("\n");
+        }
+
+        message.append("Для удаления фильма сначала необходимо:\n");
+        message.append("1. Удалить все прокаты этого фильма\n");
+        message.append("2. Удалить актерские составы с этим фильмом\n");
+        message.append("3. Удалить режиссерские составы с этим фильмом\n");
+        message.append("4. Удалить связи фильма со студиями\n");
+        message.append("\n");
+        message.append("После этого можно будет удалить фильм.");
+
+        JOptionPane.showMessageDialog(this,
+                message.toString(),
+                "Невозможно удалить фильм",
+                JOptionPane.WARNING_MESSAGE);
+    }
 }
 
 

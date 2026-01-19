@@ -91,7 +91,7 @@ public class StudioCRUDView extends CRUDView {
         int selectedRow = table.getSelectedRow();
         if (selectedRow == -1) {
             JOptionPane.showMessageDialog(this,
-                    "Выберите студию для удаления",
+                    "Выберите запись для удаления",
                     "Внимание",
                     JOptionPane.WARNING_MESSAGE);
             return;
@@ -100,30 +100,90 @@ public class StudioCRUDView extends CRUDView {
         int modelRow = table.convertRowIndexToModel(selectedRow);
         DefaultTableModel model = (DefaultTableModel) table.getModel();
         Object idValue = model.getValueAt(modelRow, 0);
-        String studioName = model.getValueAt(modelRow, 1).toString();
+
+        // Получаем имя записи (если есть)
+        String recordName = "выбранную запись";
+        if (model.getColumnCount() > 1 && model.getValueAt(modelRow, 1) != null) {
+            recordName = "\"" + model.getValueAt(modelRow, 1).toString() + "\"";
+        }
+
+        // Преобразуем ID в Integer
+        Integer recordId;
+        try {
+            recordId = Integer.parseInt(idValue.toString());
+        } catch (NumberFormatException e) {
+            JOptionPane.showMessageDialog(this,
+                    "Ошибка: некорректный ID записи",
+                    "Ошибка",
+                    JOptionPane.ERROR_MESSAGE);
+            return;
+        }
 
         int confirm = JOptionPane.showConfirmDialog(this,
-                "Вы уверены, что хотите удалить студию \"" + studioName + "\"?\n" +
-                        "Это также удалит все связи этой студии с фильмами.",
+                "Вы уверены, что хотите удалить " + recordName + "?",
                 "Подтверждение удаления",
-                JOptionPane.YES_NO_OPTION,
-                JOptionPane.WARNING_MESSAGE);
+                JOptionPane.YES_NO_OPTION);
 
         if (confirm == JOptionPane.YES_OPTION) {
             String idColumn = getIDColumnName();
-            if (controller.deleteRecord(tableName, idColumn, idValue)) {
-                JOptionPane.showMessageDialog(this,
-                        "Студия успешно удалена",
-                        "Успех",
-                        JOptionPane.INFORMATION_MESSAGE);
-                loadTableData();
-            } else {
-                JOptionPane.showMessageDialog(this,
-                        "Ошибка при удалении студии. Возможно, есть связанные записи.",
-                        "Ошибка",
-                        JOptionPane.ERROR_MESSAGE);
+            String result = controller.deleteRecord(tableName, idColumn, recordId);
+
+            switch (result) {
+                case "SUCCESS":
+                    JOptionPane.showMessageDialog(this,
+                            "Запись успешно удалена",
+                            "Успех",
+                            JOptionPane.INFORMATION_MESSAGE);
+                    loadTableData();
+                    break;
+
+                case "NOT_FOUND":
+                    JOptionPane.showMessageDialog(this,
+                            "Запись не найден в базе данных",
+                            "Ошибка",
+                            JOptionPane.ERROR_MESSAGE);
+                    loadTableData();
+                    break;
+
+                default:
+                    if (result.startsWith("RESTRICT_")) {
+                        // Показываем подробную информацию о связанных записях
+                        showRestrictErrorDetails(result, tableName, idColumn, recordId, recordName);
+                    } else {
+                        JOptionPane.showMessageDialog(this,
+                                "Ошибка при удалении записи: " + result,
+                                "Ошибка",
+                                JOptionPane.ERROR_MESSAGE);
+                    }
+                    break;
             }
         }
+    }
+
+    private void showRestrictErrorDetails(String errorCode, String tableName,
+                                          String idColumn, Object idValue, String recordName) {
+        // Получаем информацию о связанных записях
+        java.util.List<String> relatedInfo = controller.getRelatedRecordsInfo(tableName, idColumn, idValue);
+
+        // Создаем подробное сообщение
+        StringBuilder message = new StringBuilder();
+        message.append("Невозможно удалить ").append(recordName).append(".\n\n");
+        message.append("Причина: запись связана с другими записями в базе данных.\n\n");
+
+        if (!relatedInfo.isEmpty()) {
+            message.append("Связанные записи:\n");
+            for (String info : relatedInfo) {
+                message.append(info).append("\n");
+            }
+            message.append("\n");
+        }
+
+        message.append("Для удаления записи сначала необходимо удалить все связанные записи.");
+
+        JOptionPane.showMessageDialog(this,
+                message.toString(),
+                "Невозможно удалить запись",
+                JOptionPane.WARNING_MESSAGE);
     }
 }
 

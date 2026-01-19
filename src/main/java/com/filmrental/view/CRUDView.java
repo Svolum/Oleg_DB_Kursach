@@ -162,28 +162,132 @@ public class CRUDView extends JFrame {
 
         int modelRow = table.convertRowIndexToModel(selectedRow);
         DefaultTableModel model = (DefaultTableModel) table.getModel();
-        Object idValue = model.getValueAt(modelRow, 0); // Первая колонка - ID
+        Object idValue = model.getValueAt(modelRow, 0);
+
+        // Преобразуем ID в Integer
+        Integer recordId;
+        try {
+            recordId = Integer.parseInt(idValue.toString());
+        } catch (NumberFormatException e) {
+            JOptionPane.showMessageDialog(this,
+                    "Ошибка: некорректный ID записи",
+                    "Ошибка",
+                    JOptionPane.ERROR_MESSAGE);
+            return;
+        }
+
+        // Получаем имя записи для сообщения
+        String recordName = getRecordNameForMessage(model, modelRow);
 
         int confirm = JOptionPane.showConfirmDialog(this,
-                "Вы уверены, что хотите удалить выбранную запись?",
+                "Вы уверены, что хотите удалить " + recordName + "?",
                 "Подтверждение удаления",
                 JOptionPane.YES_NO_OPTION);
 
         if (confirm == JOptionPane.YES_OPTION) {
             String idColumn = getIDColumnName();
-            if (controller.deleteRecord(tableName, idColumn, idValue)) {
-                JOptionPane.showMessageDialog(this,
-                        "Запись успешно удалена",
-                        "Успех",
-                        JOptionPane.INFORMATION_MESSAGE);
-                loadTableData();
-            } else {
-                JOptionPane.showMessageDialog(this,
-                        "Ошибка при удалении записи",
-                        "Ошибка",
-                        JOptionPane.ERROR_MESSAGE);
+            String result = controller.deleteRecord(tableName, idColumn, recordId);
+
+            switch (result) {
+                case "SUCCESS":
+                    JOptionPane.showMessageDialog(this,
+                            "Запись успешно удалена",
+                            "Успех",
+                            JOptionPane.INFORMATION_MESSAGE);
+                    loadTableData();
+                    break;
+
+                case "NOT_FOUND":
+                    JOptionPane.showMessageDialog(this,
+                            "Запись не найдена в базе данных",
+                            "Ошибка",
+                            JOptionPane.ERROR_MESSAGE);
+                    loadTableData(); // Обновляем таблицу
+                    break;
+
+                default:
+                    if (result.startsWith("RESTRICT_")) {
+                        // Показываем подробную информацию о связанных записях
+                        showRestrictErrorDetails(result, tableName, idColumn, recordId, recordName);
+                    } else {
+                        JOptionPane.showMessageDialog(this,
+                                "Ошибка при удалении записи: " + result,
+                                "Ошибка",
+                                JOptionPane.ERROR_MESSAGE);
+                    }
+                    break;
             }
         }
+    }
+
+    private String getRecordNameForMessage(DefaultTableModel model, int row) {
+        // Пытаемся получить имя записи (обычно во второй колонке)
+        if (model.getColumnCount() > 1) {
+            Object nameValue = model.getValueAt(row, 1);
+            if (nameValue != null) {
+                return "запись \"" + nameValue.toString() + "\"";
+            }
+        }
+        return "выбранную запись";
+    }
+
+    private void showRestrictErrorDetails(String errorCode, String tableName,
+                                          String idColumn, Object idValue, String recordName) {
+        // Извлекаем русское название таблицы
+        String russianTableName = controller.getRussianTableName(tableName);
+
+        // Получаем информацию о связанных записях
+        List<String> relatedInfo = controller.getRelatedRecordsInfo(tableName, idColumn, idValue);
+
+        // Создаем подробное сообщение
+        StringBuilder message = new StringBuilder();
+        message.append("Невозможно удалить ").append(recordName).append(".\n\n");
+        message.append("Причина: существует связь с другими записями в базе данных.\n\n");
+
+        if (!relatedInfo.isEmpty()) {
+            message.append("Связанные записи:\n");
+            for (String info : relatedInfo) {
+                message.append(info).append("\n");
+            }
+            message.append("\n");
+        }
+
+        message.append("Для удаления этой записи сначала необходимо:\n");
+
+        // Даем конкретные инструкции в зависимости от таблицы
+        switch (tableName) {
+            case "film":
+                message.append("1. Удалить все прокаты этого фильма\n");
+                message.append("2. Удалить актерские составы с этим фильмом\n");
+                message.append("3. Удалить режиссерские составы с этим фильмом\n");
+                message.append("4. Удалить связи фильма со студиями\n");
+                break;
+
+            case "customer":
+                message.append("1. Удалить все прокаты этого клиента\n");
+                break;
+
+            case "actor":
+                message.append("1. Удалить все актерские составы с этим актером\n");
+                break;
+
+            case "director":
+                message.append("1. Удалить все режиссерские составы с этим режиссером\n");
+                break;
+
+            case "studio":
+                message.append("1. Удалить все связи этой студии с фильмами\n");
+                break;
+
+            default:
+                message.append("Удалить все связанные записи в других таблицах\n");
+                break;
+        }
+
+        JOptionPane.showMessageDialog(this,
+                message.toString(),
+                "Невозможно удалить запись",
+                JOptionPane.WARNING_MESSAGE);
     }
 
     protected String getIDColumnName() {
