@@ -3,6 +3,8 @@ package com.filmrental.view;
 import javax.swing.*;
 import javax.swing.table.DefaultTableModel;
 import java.awt.*;
+import java.awt.event.KeyAdapter;
+import java.awt.event.KeyEvent;
 
 public class StudioCRUDView extends CRUDView {
 
@@ -171,7 +173,7 @@ class StudioForm extends JDialog {
         nameField.setFont(new Font("Arial", Font.PLAIN, 12));
         formPanel.add(nameField, gbc);
 
-        // Страна
+        // Страна (только буквы)
         gbc.gridx = 0; gbc.gridy = 1;
         gbc.weightx = 0;
         gbc.anchor = GridBagConstraints.EAST;
@@ -184,6 +186,18 @@ class StudioForm extends JDialog {
         gbc.anchor = GridBagConstraints.WEST;
         countryField = new JTextField(25);
         countryField.setFont(new Font("Arial", Font.PLAIN, 12));
+        // Валидация: только буквы, пробелы, дефисы и скобки (для случаев типа "Россия (Москва)")
+        countryField.addKeyListener(new KeyAdapter() {
+            public void keyTyped(KeyEvent e) {
+                char c = e.getKeyChar();
+                // Разрешаем буквы, пробелы, дефисы, скобки
+                if (!Character.isLetter(c) && c != ' ' && c != '-' && c != '(' && c != ')'
+                        && c != KeyEvent.VK_BACK_SPACE && c != KeyEvent.VK_DELETE) {
+                    e.consume();
+                    Toolkit.getDefaultToolkit().beep();
+                }
+            }
+        });
         formPanel.add(countryField, gbc);
 
         mainPanel.add(formPanel, BorderLayout.CENTER);
@@ -201,7 +215,6 @@ class StudioForm extends JDialog {
         saveButton.setForeground(Color.WHITE);
         saveButton.addActionListener(e -> saveStudio());
 
-        // Порядок кнопок: сначала Отмена, потом Сохранить
         buttonPanel.add(cancelButton);
         buttonPanel.add(saveButton);
 
@@ -245,6 +258,17 @@ class StudioForm extends JDialog {
                 countryField.setBackground(new Color(255, 230, 230));
                 countryField.requestFocus();
             }
+            return;
+        }
+
+        // Проверка страны на наличие только букв и разрешенных символов
+        if (!country.matches("[а-яА-Яa-zA-Z\\s\\-\\(\\)]+")) {
+            JOptionPane.showMessageDialog(this,
+                    "Страна может содержать только буквы, пробелы, дефисы и скобки",
+                    "Ошибка",
+                    JOptionPane.ERROR_MESSAGE);
+            countryField.setBackground(new Color(255, 230, 230));
+            countryField.requestFocus();
             return;
         }
 
